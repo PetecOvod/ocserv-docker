@@ -718,7 +718,16 @@ dtls-legacy = false
 #custom-header = "X-My-Header: hi there"
 
 # An example virtual host with different authentication methods serviced
-# # by this server.
+# by this server.
+#
+# A virtual host uses the values above for every option it does not set.
+# An option it sets replaces the value above, also for options that can be
+# given multiple times (e.g., route, dns, select-group): the virtual host then
+# uses only the values listed in its section, so repeat any values above that
+# it should keep. The exception is auth, enable-auth and acct, which go
+# together: a virtual host that sets auth uses only its own enable-auth and
+# acct, and one that does not set auth uses all three from above and must not
+# set enable-auth or acct.
 #
 # [vhost:www.example.com]
 # auth = "certificate"
