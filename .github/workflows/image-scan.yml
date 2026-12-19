@@ -85,8 +85,10 @@ jobs:
           today=$(date -u +%F)
           # Only issues opened by this workflow count, so an issue anyone else
           # opens with the same title is never edited or closed.
-          number=$(gh issue list --state open --author app/github-actions --limit 200 --json number,title \
-            --jq 'map(select(.title == env.ISSUE_TITLE)) | .[0].number // empty')
+          # (The REST creator filter: 'gh issue list --author app/github-actions'
+          # matches no issues.)
+          number=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.ISSUE_TITLE) | .number' | sed -n 1p)
           if [ "$FOUND" = 1 ]; then
             body="$RUNNER_TEMP/body.md"
             {

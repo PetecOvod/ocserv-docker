@@ -48,7 +48,10 @@ jobs:
 
           # Only issues opened by this workflow count. Closed ones are kept in
           # view so that a release that was declined is not raised again.
-          issues=$(gh issue list --state all --author app/github-actions --limit 500 --json number,title,state)
+          # (The REST creator filter: 'gh issue list --author app/github-actions'
+          # matches no issues, so duplicates were opened and none were closed.)
+          issues=$(gh api --paginate "repos/$GH_REPO/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '[.[] | select(.pull_request == null) | {number, title, state: (.state | ascii_upcase)}]')
 
           # check NAME PINNED LATEST NOTES_URL HOWTO
           check() {

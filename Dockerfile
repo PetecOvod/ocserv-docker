@@ -1,11 +1,11 @@
 # === Stage 1: Build ocserv from source ===
 # Base image pinned by tag and multi-arch index digest; bump both together.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS builder
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS builder
 
 # To update: bump OCSERV_VERSION and put the sha256 of the new tarball into
 # OCSERV_SHA256 (check the tarball's .sig against the maintainer's GPG key).
-ENV OCSERV_VERSION=1.6.0
-ARG OCSERV_SHA256=2d3303a0d9e06eabfa08694b9dca3c558fef36418857bebf1b8de57ece5f9f32
+ENV OCSERV_VERSION=1.6.1
+ARG OCSERV_SHA256=a4d9952852e6db7b2607af9187d34ce5559a4bf21873826a876a1c71ba6fa2af
 
 RUN apk add --no-cache \
     build-base \
@@ -30,13 +30,10 @@ WORKDIR /tmp
 # ships; the upstream default is nftables. musl has no glibc backtrace
 # (assume-glibc), and the test suite is not built.
 # Retries cover dropped connections to the download servers.
-# patches/: fixes not released upstream yet (see the header of each file).
-COPY patches /tmp/patches
 RUN curl -fLO --retry 5 --retry-all-errors https://www.infradead.org/ocserv/download/ocserv-${OCSERV_VERSION}.tar.xz && \
     echo "${OCSERV_SHA256}  ocserv-${OCSERV_VERSION}.tar.xz" | sha256sum -c - && \
     tar -xf ocserv-${OCSERV_VERSION}.tar.xz && \
     cd ocserv-${OCSERV_VERSION} && \
-    for p in /tmp/patches/*.patch; do patch -p1 < "$p" || exit 1; done && \
     meson setup build \
       --prefix=/usr --sysconfdir=/etc --buildtype=release \
       -Dpam=disabled -Dradius=disabled -Dgssapi=disabled -Dliboath=disabled \
@@ -49,7 +46,7 @@ RUN curl -fLO --retry 5 --retry-all-errors https://www.infradead.org/ocserv/down
     DESTDIR=/tmp/build-output meson install -C build --no-rebuild
 
 # === Stage 2: Final runtime image ===
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 LABEL maintainer="Yaroslav Minaev <mail@minaev.pro>"
 
