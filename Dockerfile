@@ -1,6 +1,6 @@
 # === Stage 1: Build ocserv from source ===
 # Base image pinned by tag and multi-arch index digest; bump both together.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS builder
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS builder
 
 # To update: bump OCSERV_VERSION and put the sha256 of the new tarball into
 # OCSERV_SHA256 (check the tarball's .sig against the maintainer's GPG key).
@@ -46,7 +46,7 @@ RUN curl -fLO --retry 5 --retry-all-errors https://www.infradead.org/ocserv/down
     DESTDIR=/tmp/build-output meson install -C build --no-rebuild
 
 # === Stage 2: Final runtime image ===
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 LABEL maintainer="Yaroslav Minaev <mail@minaev.pro>"
 
