@@ -83,8 +83,8 @@ RUN apk upgrade --no-cache \
 # Install acme.sh from a pinned release (no cron, no profile).
 # To update: bump ACME_VERSION and put the sha256 of the new acme.sh into ACME_SHA256.
 # get-cert.sh fetches DNS plugins from the same release tag (ACME_VERSION), never from master.
-ARG ACME_VERSION=3.1.7
-ARG ACME_SHA256=35bf6b947478666be137f938f77c5089954f120798220e6fff390949c5ea5692
+ARG ACME_VERSION=3.1.8
+ARG ACME_SHA256=b605e8d65db2002d4c54d1f065d67c3317b7758cf1fe2ebb61bbefc5635d2c7b
 ENV ACME_VERSION=${ACME_VERSION}
 RUN set -eux; \
     ACME_INSTALL=/usr/local/share; \

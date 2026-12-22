@@ -36,7 +36,8 @@ trap cleanup EXIT
 # Run get-cert.sh in the container; prints its exit code.
 get_cert() {
   rc=0
-  docker exec "$NAME" /scripts/get-cert.sh dns >"$WORK/$1.log" 2>&1 || rc=$?
+  # shellcheck disable=SC2086 # ENV_ARGS: extra docker exec options
+  docker exec ${ENV_ARGS:-} "$NAME" /scripts/get-cert.sh dns >"$WORK/$1.log" 2>&1 || rc=$?
   echo "$rc"
 }
 served_fp() {
@@ -89,6 +90,48 @@ log "second run, nothing due: exit 0, nothing reloaded"
 rc="$(get_cert again)"
 [ "$rc" = 0 ] || fail "second run exited with $rc"
 grep "already current" "$WORK/again.log" >/dev/null || fail "second run did not report the certificate as current"
+
+CONF="/etc/acme/${DOMAIN}_ecc/${DOMAIN}.conf"
+# Due now: renewal time in the past, and the CA's renewal window (ARI) not
+# asked, as it would move the time back to its window.
+make_due() { docker exec "$NAME" sed -i "s/^Le_NextRenewTime=.*/Le_NextRenewTime='0'/" "$CONF"; }
+served_curve() {
+  echo | timeout 10 openssl s_client -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -text \
+    | sed -n 's/.*NIST CURVE: *//p'
+}
+renewed() { # <log name>: a new certificate was installed and is served
+  old="$(served_fp)"
+  make_due
+  rc="$(ENV_ARGS="-e NO_ARI=1" get_cert "$1")"
+  [ "$rc" = 0 ] || fail "$1: get-cert.sh exited with $rc"
+  grep "ocserv reloaded the certificate" "$WORK/$1.log" >/dev/null || fail "$1: no reload after the renewal"
+  new=""
+  for _ in $(seq 10); do new="$(served_fp)"; [ "$new" != "$old" ] && break; sleep 1; done
+  [ "$new" != "$old" ] || fail "$1: ocserv still serves the old certificate"
+}
+
+log "renewal when due: a new certificate is installed and served"
+renewed renew
+[ "$(served_curve)" = P-384 ] || fail "renewed certificate key is $(served_curve), expected P-384"
+
+log "an ec-256 certificate from an earlier acme.sh is renewed with an ec-384 key"
+docker exec "$NAME" acme.sh --home /etc/acme --server https://127.0.0.1:14000/dir --insecure \
+  --issue --dns dns_ctst -d "$DOMAIN" --ecc --keylength ec-256 --force >"$WORK/ec256.log" 2>&1 \
+  || fail "could not issue an ec-256 certificate"
+# acme.sh before 3.1.8 did not save Le_KeepKeylength
+docker exec "$NAME" sed -i '/^Le_KeepKeylength=/d' "$CONF"
+renewed ec256-renew
+[ "$(served_curve)" = P-384 ] || fail "certificate key after the ec-256 renewal is $(served_curve), expected P-384"
+
+log "a changed challenge is used from the next renewal on"
+docker exec "$NAME" sed -i "s/^Le_Webroot=.*/Le_Webroot='no'/" "$CONF"
+live="$(served_fp)"
+rc="$(get_cert switch)"
+[ "$rc" = 0 ] || fail "switch: get-cert.sh exited with $rc"
+grep -F "Challenge changed to 'dns_ctst'" "$WORK/switch.log" >/dev/null || fail "switch: the change was not reported"
+docker exec "$NAME" grep -qx "Le_Webroot='dns_ctst'" "$CONF" || fail "switch: the challenge was not saved"
+[ "$(served_fp)" = "$live" ] || fail "switch: the certificate changed before it was due"
+renewed switch-renew
 
 log "account email: set once, not on every run"
 for run in email1 email2; do

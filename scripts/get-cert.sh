@@ -100,14 +100,45 @@ elif [ ! -f "$ACME_HOME/account.conf" ]; then
   "$ACME_BIN" --home "$ACME_HOME" --register-account --server "$SERVER" $SFLAG
 fi
 
-# acme.sh --issue exits with 2 when the certificate is not due for renewal
-# yet; that is not an error, and the install step below still runs.
+# The certificate goes to a staging directory first (see "install" below).
+# It exists before acme.sh runs: --renew installs the new certificate to the
+# paths saved by the last --install-cert, which are in it.
+CERT_DIR=/etc/ocserv/cert
+STAGE="$CERT_DIR/.staging"
+rm -rf "$STAGE"
+mkdir -m 700 "$STAGE"
+trap 'rm -rf "$STAGE"' EXIT
+
+# A certificate acme.sh already has is renewed with --renew and its saved
+# settings. --issue would ask for a new key whenever the default key length
+# changes (acme.sh 3.1.8: ec-256 -> ec-384) and then refuse to replace the
+# existing one; --renew moves to the new key length and keeps the old key
+# until the new certificate is there. A changed challenge (http <-> dns, or
+# another DNS plugin) is written to the saved settings and used from the
+# next renewal on, as with --issue before.
+# acme.sh exits with 2 when the certificate is not due for renewal yet;
+# that is not an error, and the install step below still runs.
+DOMAIN_CONF="$ACME_HOME/${DOMAIN}_ecc/${DOMAIN}.conf"
+_acme_issue() { # <Le_Webroot for this challenge> <--issue challenge args...>
+  _want="$1"; shift
+  if [ -f "$DOMAIN_CONF" ]; then
+    # _want is "no" or a checked dns_<provider> name: safe in sed and quotes
+    if ! grep -qx "Le_Webroot='$_want'" "$DOMAIN_CONF"; then
+      echo "[INFO] Challenge changed to '$_want'; used from the next renewal on"
+      sed -i "s/^Le_Webroot=.*/Le_Webroot='$_want'/" "$DOMAIN_CONF"
+    fi
+    "$ACME_BIN" --home "$ACME_HOME" --server "$SERVER" \
+      --renew -d "$DOMAIN" $EFLAG $SFLAG || ISSUE_RC=$?
+  else
+    "$ACME_BIN" --home "$ACME_HOME" --server "$SERVER" \
+      --issue "$@" -d "$DOMAIN" $EFLAG $SFLAG || ISSUE_RC=$?
+  fi
+}
 ISSUE_RC=0
 case "$MODE" in
   http)
     echo "[INFO] Issuing via HTTP-01 (standalone) on port $HTTP_PORT for $DOMAIN"
-    "$ACME_BIN" --home "$ACME_HOME" --server "$SERVER" \
-      --issue --standalone --httpport "$HTTP_PORT" -d "$DOMAIN" $EFLAG $SFLAG || ISSUE_RC=$?
+    _acme_issue no --standalone --httpport "$HTTP_PORT"
     ;;
   dns)
     PROVIDER_ENV="$ACME_HOME/provider.env"
@@ -175,8 +206,7 @@ case "$MODE" in
       fi
     fi
     echo "[INFO] Issuing via DNS-01 using plugin: $ACME_DNS for $DOMAIN"
-    "$ACME_BIN" --home "$ACME_HOME" --server "$SERVER" \
-      --issue --dns "$ACME_DNS" -d "$DOMAIN" $EFLAG $SFLAG || ISSUE_RC=$?
+    _acme_issue "$ACME_DNS" --dns "$ACME_DNS"
     ;;
   *)
     echo "[ERR] Unknown mode: $MODE"; exit 4;;
@@ -185,16 +215,12 @@ esac
 case "$ISSUE_RC" in
   0) echo "[INFO] Certificate issued" ;;
   2) echo "[INFO] Certificate is not due for renewal yet" ;;
-  *) echo "[ERR] acme.sh --issue failed (exit $ISSUE_RC)"; exit "$ISSUE_RC" ;;
+  *) echo "[ERR] acme.sh failed (exit $ISSUE_RC)"; exit "$ISSUE_RC" ;;
 esac
 
 # --- install: stage, check, swap, reload ---
 # The certificate goes to a staging directory first and replaces the live
 # files only if it is valid, its key matches, and it differs from them.
-CERT_DIR=/etc/ocserv/cert
-STAGE="$CERT_DIR/.staging"
-rm -rf "$STAGE"
-mkdir -m 700 "$STAGE"
 "$ACME_BIN" --home "$ACME_HOME" --install-cert -d "$DOMAIN" \
   --key-file       "$STAGE/server-key.pem" \
   --fullchain-file "$STAGE/server-cert.pem" \
