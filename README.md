@@ -352,8 +352,12 @@ no container restart is needed.
 ### Auto-renewal
 
 `get-cert.sh` is safe to run on a schedule: `acme.sh` skips when the cert is not
-yet due (no CA request, no DNS challenge) and only reissues within the renewal
-window (~30 days before expiry). A skipped renewal exits with code 0. Schedule
+yet due (no new order, no DNS challenge) and renews it at the time the CA
+suggests (ACME renewal info), or about 30 days after it was issued if the CA
+does not suggest one. A skipped renewal exits with code 0. A changed challenge
+(`http` instead of `dns`, or another DNS plugin) is used from the next renewal
+on. New keys are ECDSA P-384; a certificate with an older P-256 key moves to
+P-384 at its next renewal. Schedule
 it (e.g. every two weeks) with any host scheduler (cron, systemd timer, Synology
 Task Scheduler), **without the `-it` flags**:
 
