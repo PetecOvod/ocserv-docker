@@ -126,6 +126,10 @@ jobs:
       - name: Client certificates test
         run: tests/clients.sh ocserv:ci
 
+      # "Connected, but no internet": what the container detects and explains.
+      - name: Network checks test
+        run: tests/network.sh ocserv:ci
+
       # Certificate issue and renewal through get-cert.sh, against Pebble.
       - name: ACME test
         if: matrix.platform == 'linux/amd64'

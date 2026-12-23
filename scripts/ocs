@@ -19,7 +19,7 @@ CLIENTS_DIR="$AUTH_DIR/clients"
 SERVER_CERT="${SERVER_CERT:-$OCSERV_DIR/cert/server-cert.pem}"
 
 PROG="ocs"
-VERSION="1.1.0"
+VERSION="1.2.0"
 
 # --- pretty output (colors only on a TTY) ---
 if [ -t 1 ]; then
@@ -381,6 +381,85 @@ EOF
 
 cmd_status() { occtl show status; }
 
+# Checks the server side of "connected, but nothing works".
+cmd_doctor() {
+  case "${1:-}" in
+    "") ;;
+    help|-h|--help)
+      cat <<EOF
+$PROG doctor — check the server: tunnel device, forwarding, NAT, certificate
+
+Exits with 1 if something is broken. It cannot see what is outside the
+container: published ports, the host's firewall, the router, DNS records.
+EOF
+      return 0 ;;
+    *) die "usage: $PROG doctor" ;;
+  esac
+  # shellcheck source=scripts/checks.sh
+  . "$SCRIPTS_DIR/checks.sh"
+  [ -f "$NET_STATE" ] || die "the server is not running in this container (no $NET_STATE)"
+  ipt="$(sed -n 's/^IPT=//p' "$NET_STATE")"
+  wan="$(sed -n 's/^WAN_IF=//p' "$NET_STATE")"
+  subnet="$(sed -n 's/^VPN_SUBNET=//p' "$NET_STATE")"
+  conf="$OCSERV_DIR/config/ocserv.conf"
+  bad=0
+  problem() { printf '%s[ERR]%s %s\n' "$C_RED" "$C_RST" "$*"; bad=1; }
+  notice()  { printf '%s[!!]%s %s\n' "$C_YEL" "$C_RST" "$*"; }
+
+  if sh "$SCRIPTS_DIR/healthcheck.sh"; then ok "ocserv is running"
+  else problem "ocserv does not answer; see the container log"; fi
+
+  p="$(tun_problem)"
+  if [ -z "$p" ]; then ok "tunnel device"; else problem "cannot create VPN tunnels: $p"; fi
+
+  if ip_forward_on; then ok "IPv4 forwarding is on"
+  else problem "IPv4 forwarding is off: clients have no internet access. To fix: $IP_FORWARD_HINT"; fi
+
+  if [ -n "$(ip -4 route list default 2>/dev/null)" ]; then ok "default route (NAT goes out through $wan)"
+  else notice "no default route in the main routing table; NAT is set up for $wan"; fi
+
+  if "$ipt" -t nat -C POSTROUTING -j OCSERV_NAT 2>/dev/null &&
+     "$ipt" -t nat -C OCSERV_NAT -s "$subnet" -o "$wan" -j MASQUERADE 2>/dev/null; then
+    ok "NAT rules for $subnet"
+  else
+    problem "the NAT rules for $subnet are gone (a firewall reload?); restart the container to restore them"
+  fi
+
+  p="$(uncovered_pools "$conf" "$subnet")"
+  if [ -z "$p" ]; then ok "client addresses are covered by NAT"
+  else echo "$p" | while IFS= read -r line; do notice "$line"; done; fi
+
+  certs="$(cert_key_pairs "$conf")"
+  [ -n "$certs" ] || certs="$SERVER_CERT|"
+  while IFS='|' read -r cert _; do
+    case "$cert" in *:*) continue ;; esac   # pkcs11: and similar
+    if ! openssl x509 -in "$cert" -noout 2>/dev/null; then
+      problem "cannot read the server certificate $cert"; continue
+    fi
+    if ! openssl x509 -in "$cert" -noout -checkend 0 >/dev/null 2>&1; then
+      problem "the server certificate has expired: $cert"
+    elif ! openssl x509 -in "$cert" -noout -checkend $((14*86400)) >/dev/null 2>&1; then
+      notice "the server certificate expires within 14 days: $cert"
+    else
+      ok "server certificate: $cert"
+    fi
+    names="$(openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null \
+      | sed -n 's/^ *\(DNS\|IP Address\):/\1:/p' | sed 's/DNS://g; s/IP Address://g')"
+    [ -z "$names" ] || info "  clients must connect by a name in it: $names"
+    if [ -f "$OCSERV_DIR/cert/ca.pem" ] &&
+       openssl verify -no_check_time -CAfile "$OCSERV_DIR/cert/ca.pem" "$cert" >/dev/null 2>&1; then
+      info "  self-signed: clients warn about it until they trust $OCSERV_DIR/cert/ca.pem; '$PROG cert issue' gets a public one"
+    fi
+  done <<EOF
+$certs
+EOF
+
+  if [ "$bad" -eq 0 ]; then
+    info "not checked here: published ports, the firewall of the host, the router, DNS records"
+  fi
+  return "$bad"
+}
+
 cmd_version() {
   printf '%s %s\n' "$PROG" "$VERSION"
   ocserv -v 2>/dev/null | head -n1 || true
@@ -398,6 +477,7 @@ Commands:
   cert      issue/renew the server cert and show its status
   session   list active sessions and disconnect users
   status    show server status (uptime, sessions, bans)
+  doctor    check what keeps clients from connecting or getting traffic
   version   show versions
   help      show this help
 
@@ -416,6 +496,7 @@ case "$cmd" in
   cert)              cmd_cert "$@" ;;
   session|sessions)  cmd_session "$@" ;;
   status)            cmd_status ;;
+  doctor)            cmd_doctor "$@" ;;
   version|--version|-V) cmd_version ;;
   help|-h|--help|"") usage ;;
   *) die "unknown command '$cmd' — run '$PROG help'" ;;

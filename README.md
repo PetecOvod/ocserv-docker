@@ -27,6 +27,7 @@ A production-ready Docker build for OpenConnect VPN Server (`ocserv`) with certi
 │  ├─ get-cert.sh      # issue/renew Let's Encrypt certs via acme.sh (HTTP-01 / DNS-01)
 │  ├─ make-client.sh   # issue a client certificate (+ .p12)
 │  ├─ crl.sh           # certificate revocation list
+│  ├─ checks.sh        # checks shared by start.sh and `ocs doctor`
 │  └─ healthcheck.sh   # container health check
 ├─ templates/
 │  ├─ ca.tmpl
@@ -91,6 +92,13 @@ volumes:
 
 On first start the container will generate `./ocserv/config/ocserv.conf` from the template.
 If the file already exists, it will be used as-is.
+
+`VPN_SUBNET` is written into `ocserv.conf` on the first start and used for the
+NAT rules on every start. To change the subnet later, change `VPN_SUBNET` and
+the `ipv4-network` / `ipv4-netmask` lines of `ocserv.conf` together. If
+`VPN_SUBNET` is not set, NAT follows `ocserv.conf`; with several client
+networks there (virtual hosts), set `VPN_SUBNET` to a network that covers all
+of them.
 
 Ports (example when host 443 is busy):
 ```yaml
@@ -159,18 +167,62 @@ existing file, change its `udp-port` line and restart the container.
 
 ---
 
-## 🚀 First run
+## 🚀 First run: from zero to a connected phone
 
-```bash
-docker compose up -d ocserv
-```
+1. Take the compose file above, set `SRV_CN` to the DNS name (or IP address)
+   that clients will connect to, and start it:
 
-On first boot `start.sh` will:
-- render templates with env (`SRV_CN`, `SRV_CA`, etc.) via `envsubst` and write `/etc/ocserv/config/ocserv.conf`,
-- generate a self-signed CA and server certificate under `/etc/ocserv/cert`,
-- configure iptables in dedicated chains and attach to `POSTROUTING`/`FORWARD`,
-- start ocserv under `tini` and **auto-clean iptables** on exit.
+   ```bash
+   docker compose up -d ocserv
+   ```
 
+   The first start writes `ocserv.conf` from the template, creates a
+   self-signed CA and server certificate, sets up NAT and starts ocserv.
+
+2. Forward the published port (`43443` in the example, TCP and UDP) to this
+   host in your router or cloud firewall.
+
+3. Create a user:
+
+   ```bash
+   docker exec -it ocserv ocs user add alice
+   ```
+
+4. Check the server side:
+
+   ```bash
+   docker exec ocserv ocs doctor
+   ```
+
+5. On the phone or computer install **Cisco Secure Client** or **OpenConnect**
+   and add a connection with the address **`vpn.example.com:43443`**: the name
+   from `SRV_CN` and the published port (the port can be left out only if it is
+   443). Then log in as `alice`.
+
+The client warns about an untrusted server until it can verify the
+certificate. Get a public one ([Let’s Encrypt](#-lets-encrypt-via-acmesh)), or
+install the CA of this server, `./ocserv/cert/ca.pem`, on the device. Do not
+copy `ca-key.pem` from the same folder: it is the secret key of that CA.
+
+## 🩺 Connected, but it does not work
+
+Start with `docker exec ocserv ocs doctor`: it checks the tunnel device, IPv4
+forwarding, NAT and the server certificate, and says what to change. Problems
+with the tunnel device, forwarding and `VPN_SUBNET` are also reported in
+`docker logs ocserv` at every start.
+
+| What you see | What to check |
+|---|---|
+| The container stops with `cannot create VPN tunnels` | `devices: [/dev/net/tun]` and `cap_add: [NET_ADMIN]` in compose; if the host has no `/dev/net/tun`, run `modprobe tun` there |
+| Connected, but no internet | `ocs doctor`. A common cause: `VPN_SUBNET` was changed after the first start, while `ocserv.conf` still has the old `ipv4-network` |
+| Connected, internet works, but the home or office network does not | The network the client is in uses the same addresses (often `192.168.0.0/24` or `192.168.1.0/24`) as the one behind the VPN, or as `VPN_SUBNET`: change one of them |
+| `Cookie is not acceptable` (HTTP 401) | The session has ended: log in again. If it happens right after every login, see `docker logs ocserv` |
+| Disconnected after 20–30 minutes without traffic | `idle-timeout` and `mobile-idle-timeout` in `ocserv.conf` (seconds; remove both lines to never disconnect idle clients) |
+| Slow, or stalls on some networks | UDP may be filtered: compare with `udp-port = 0` in `ocserv.conf` (TCP only) |
+| Untrusted server warning | The address in the client must be a name in the certificate (`ocs doctor` prints them), and the certificate must be public or its CA installed on the device |
+| Cannot connect at all | The published port, the firewall of the host, port forwarding in the router, the DNS record |
+
+After editing `ocserv.conf`, restart the container.
 
 ---
 
@@ -207,6 +259,7 @@ ocs cert info                 # server cert subject/issuer/expiry + status
 ocs session list              # active VPN sessions
 ocs session kill <name>       # disconnect a user
 ocs status                    # server status (uptime, sessions, bans)
+ocs doctor                    # what keeps clients from getting traffic
 ```
 
 > The underlying scripts (`get-cert.sh`, `make-client.sh`) and raw tools

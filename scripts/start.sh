@@ -9,6 +9,17 @@ CONF_FILE="$CONF_DIR/ocserv.conf"
 
 log() { echo "[START.SH] $*"; }
 
+# shellcheck source=scripts/checks.sh
+. /scripts/checks.sh
+
+# Nothing works without a tunnel device: stop here, before anything is
+# written, instead of accepting logins that cannot get a tunnel.
+problem="$(tun_problem)"
+if [ -n "$problem" ]; then
+  log "ERROR: cannot create VPN tunnels: $problem"
+  exit 1
+fi
+
 # The health check (healthcheck.sh) asks the ocserv started from this file.
 echo "$CONF_FILE" > /run/ocserv-healthcheck
 
@@ -29,6 +40,12 @@ log "Using iptables binary: $IPT ${IPT_VER:+($IPT_VER)}"
 # -----------------------------
 # VPN_SUBNET handling (CIDR)
 # -----------------------------
+# Written into ocserv.conf on the first start, and used for the NAT rules on
+# every start. Without VPN_SUBNET, NAT follows an existing ocserv.conf that
+# has one client network; with several (virtual hosts), the default stays.
+if [ -z "${VPN_SUBNET:-}" ] && [ -f "$CONF_FILE" ]; then
+  VPN_SUBNET="$(conf_pools "$CONF_FILE" | awk '{ n++; p = $2 } END { if (n == 1) print p }')"
+fi
 VPN_SUBNET="${VPN_SUBNET:-10.10.10.0/24}"
 
 # -----------------------------
@@ -309,6 +326,13 @@ if [ -f "$TEMPL_DIR/ocserv.conf.tmpl" ]; then
     envsubst < "$TEMPL_DIR/ocserv.conf.tmpl" > "$CONF_FILE.new"
     mv "$CONF_FILE.new" "$CONF_FILE"
     check_auth_config
+    if [ ! -s "$AUTH_DIR/passwd" ]; then
+      case "$AUTH_MODE" in
+        cert) log "To let a user in: docker exec -it <container> ocs client issue <name> --p12" ;;
+        password-and-cert) log "To let a user in, run both: docker exec -it <container> ocs user add <name>; ... ocs client issue <name> --p12" ;;
+        *)    log "No users yet. Add one: docker exec -it <container> ocs user add <name>" ;;
+      esac
+    fi
   fi
 fi
 
@@ -336,18 +360,8 @@ fi
 # -------------------------------------
 # Server certificates and keys: present, readable, and pairs
 # -------------------------------------
-# All server-cert/server-key lines of ocserv.conf, in order, as "cert|key"
-# (surrounding quotes removed); without any, the default paths.
-cert_key_pairs() {
-  awk '
-    function val(line) { sub(/^[^=]*=[ \t]*/, "", line); sub(/[ \t]+$/, "", line)
-                         if (line ~ /^".*"$/) line = substr(line, 2, length(line) - 2); return line }
-    /^[ \t]*server-cert[ \t]*=/ { c[++nc] = val($0) }
-    /^[ \t]*server-key[ \t]*=/  { k[++nk] = val($0) }
-    END { for (i = 1; i <= nc; i++) print c[i] "|" k[i] }
-  ' "$CONF_FILE"
-}
-pairs="$(cert_key_pairs)"
+# (without any server-cert line, the default paths)
+pairs="$(cert_key_pairs "$CONF_FILE")"
 [ -n "$pairs" ] || pairs="$CERT_DIR/cert/server-cert.pem|$CERT_DIR/cert/server-key.pem"
 empty_pub="$(printf '' | openssl sha256)"
 echo "$pairs" | while IFS='|' read -r cert key; do
@@ -404,6 +418,11 @@ trap shutdown EXIT
 
 # Apply rules before starting ocserv
 apply_iptables
+printf 'IPT=%s\nWAN_IF=%s\nVPN_SUBNET=%s\n' "$IPT" "$WAN_IF" "$VPN_SUBNET" > "$NET_STATE"
+
+# Clients would connect, but get no traffic through: say so.
+ip_forward_on || log "WARNING: IPv4 forwarding is off (net.ipv4.ip_forward=0): clients connect and have no internet access. To fix: $IP_FORWARD_HINT"
+uncovered_pools "$CONF_FILE" "$VPN_SUBNET" | while IFS= read -r line; do log "WARNING: $line"; done
 
 # Start ocserv in background (not exec, so traps will run). Logs go to
 # stderr (docker logs); the level comes from log-level in ocserv.conf.
