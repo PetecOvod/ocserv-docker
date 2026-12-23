@@ -224,7 +224,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -su
   -keyout "$WORK/pair/server-key.pem" -out "$WORK/pair/server-cert.pem" >/dev/null 2>&1
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/pair/server-key.pem"
 chmod 644 "$WORK/pair/server-key.pem"
-if timeout 60 docker run --rm -v "$WORK/pair:/etc/ocserv/cert" \
+if timeout 60 docker run --rm --cap-add NET_ADMIN --device /dev/net/tun -v "$WORK/pair:/etc/ocserv/cert" \
      -e SRV_CN=vpn.example.test -e SRV_CA="Smoke Test CA" "$IMAGE" >"$WORK/pair.log" 2>&1; then
   fail "the container started with a mismatched server key"
 fi
