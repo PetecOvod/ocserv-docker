@@ -74,7 +74,7 @@ traffic() {
   pin="$(docker exec "$NAME" cat /etc/ocserv/cert/server-cert.pem | openssl x509 -pubkey -noout \
     | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)"
   echo net-pass > "$WORK/pass"
-  openconnect --non-inter --servercert "pin-sha256:$pin" -u net --passwd-on-stdin \
+  openconnect -v --non-inter --servercert "pin-sha256:$pin" -u net --passwd-on-stdin \
     --script-tun --script "ocproxy -D $SOCKS_PORT" "https://$ip/" <"$WORK/pass" >"$WORK/oc.log" 2>&1 &
   OC_PID=$!
   code=""
@@ -108,6 +108,10 @@ start
 not_logged "WARNING"
 logged "VPN_SUBNET='10.77.1.0/24'"
 traffic
+
+log "defaults sent to clients: no idle timeout, no search domain"
+grep -q "^X-CSTP-Idle-Timeout: none" "$WORK/oc.log" || { cat "$WORK/oc.log" >&2; fail "clients get an idle timeout"; }
+if grep "^X-CSTP-Default-Domain" "$WORK/oc.log" >&2; then fail "clients get a search domain"; fi
 
 log "VPN_SUBNET that contains the client network: no warning"
 start -e VPN_SUBNET=10.77.0.0/16

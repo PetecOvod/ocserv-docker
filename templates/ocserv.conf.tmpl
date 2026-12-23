@@ -314,11 +314,13 @@ auth-timeout = 240
 
 # The time (in seconds) that a client is allowed to stay idle (no traffic)
 # before being disconnected. Unset to disable.
-idle-timeout = 1200
+# Clients do not reconnect after it. Clients that are gone are detected by
+# dpd / mobile-dpd, so this is needed only to log out unattended devices.
+#idle-timeout = 1200
 
 # The time (in seconds) that a mobile client is allowed to stay idle (no
 # traffic) before being disconnected. Unset to disable.
-mobile-idle-timeout = 1800
+#mobile-idle-timeout = 1800
 
 # The duration (in seconds) an IP address remains banned
 # after exceeding max-ban-score (formerly min-reauth-time).
@@ -449,8 +451,9 @@ device = vpns
 # same for the same user when possible.
 predictable-ips = true
 
-# The default domain to be advertised
-default-domain = example.com
+# The default domain to be advertised: clients add it to short host names
+# (with example.com, "nas" is looked up as "nas.example.com").
+#default-domain = example.com
 
 # The pool of addresses that leases will be given from. If the leases
 # are given via Radius, or via the explicit-ip? per-user config option then 

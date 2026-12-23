@@ -217,7 +217,7 @@ with the tunnel device, forwarding and `VPN_SUBNET` are also reported in
 | Connected, but no internet | `ocs doctor`. A common cause: `VPN_SUBNET` was changed after the first start, while `ocserv.conf` still has the old `ipv4-network` |
 | Connected, internet works, but the home or office network does not | The network the client is in uses the same addresses (often `192.168.0.0/24` or `192.168.1.0/24`) as the one behind the VPN, or as `VPN_SUBNET`: change one of them |
 | `Cookie is not acceptable` (HTTP 401) | The session has ended: log in again. If it happens right after every login, see `docker logs ocserv` |
-| Disconnected after 20–30 minutes without traffic | `idle-timeout` and `mobile-idle-timeout` in `ocserv.conf` (seconds; remove both lines to never disconnect idle clients) |
+| Disconnected after 20–30 minutes without traffic | `ocserv.conf` written by an image before 1.3 limits idle time: remove the `idle-timeout` and `mobile-idle-timeout` lines |
 | Slow, or stalls on some networks | UDP may be filtered: compare with `udp-port = 0` in `ocserv.conf` (TCP only) |
 | Untrusted server warning | The address in the client must be a name in the certificate (`ocs doctor` prints them), and the certificate must be public or its CA installed on the device |
 | Cannot connect at all | The published port, the firewall of the host, port forwarding in the router, the DNS record |
