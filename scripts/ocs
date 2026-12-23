@@ -416,7 +416,7 @@ EOF
   else problem "IPv4 forwarding is off: clients have no internet access. To fix: $IP_FORWARD_HINT"; fi
 
   if [ -n "$(ip -4 route list default 2>/dev/null)" ]; then ok "default route (NAT goes out through $wan)"
-  else problem "the container has no default route: clients have no internet access"; fi
+  else notice "no default route in the main routing table; NAT is set up for $wan"; fi
 
   if "$ipt" -t nat -C POSTROUTING -j OCSERV_NAT 2>/dev/null &&
      "$ipt" -t nat -C OCSERV_NAT -s "$subnet" -o "$wan" -j MASQUERADE 2>/dev/null; then

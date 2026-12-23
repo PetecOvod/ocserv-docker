@@ -96,7 +96,9 @@ If the file already exists, it will be used as-is.
 `VPN_SUBNET` is written into `ocserv.conf` on the first start and used for the
 NAT rules on every start. To change the subnet later, change `VPN_SUBNET` and
 the `ipv4-network` / `ipv4-netmask` lines of `ocserv.conf` together. If
-`VPN_SUBNET` is not set, NAT follows `ocserv.conf`.
+`VPN_SUBNET` is not set, NAT follows `ocserv.conf`; with several client
+networks there (virtual hosts), set `VPN_SUBNET` to a network that covers all
+of them.
 
 Ports (example when host 443 is busy):
 ```yaml
@@ -205,8 +207,9 @@ copy `ca-key.pem` from the same folder: it is the secret key of that CA.
 ## 🩺 Connected, but it does not work
 
 Start with `docker exec ocserv ocs doctor`: it checks the tunnel device, IPv4
-forwarding, NAT and the server certificate, and says what to change. The same
-problems are reported in `docker logs ocserv` at every start.
+forwarding, NAT and the server certificate, and says what to change. Problems
+with the tunnel device, forwarding and `VPN_SUBNET` are also reported in
+`docker logs ocserv` at every start.
 
 | What you see | What to check |
 |---|---|

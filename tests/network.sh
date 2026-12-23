@@ -118,6 +118,15 @@ start -e VPN_SUBNET=10.88.0.0/24
 logged "WARNING: clients get addresses from 10.77.1.0/24"
 doctor 0 "Set VPN_SUBNET=10.77.1.0/24"
 
+log "several client networks and no VPN_SUBNET: the default NAT stays, with a warning"
+docker exec "$NAME" sh -c 'cp /etc/ocserv/config/ocserv.conf /etc/ocserv/config/saved &&
+  printf "[vhost:b.example.test]\nipv4-network = 10.10.10.0/24\n" >> /etc/ocserv/config/ocserv.conf'
+start
+logged "VPN_SUBNET='10.10.10.0/24'"
+logged "WARNING: clients get addresses from 10.77.1.0/24"
+not_logged "from 10.10.10.0/24"
+docker exec "$NAME" mv /etc/ocserv/config/saved /etc/ocserv/config/ocserv.conf
+
 log "IPv4 forwarding off, NAT rules gone: ocs doctor finds both"
 start --sysctl net.ipv4.ip_forward=0
 logged "WARNING: IPv4 forwarding is off"

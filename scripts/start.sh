@@ -41,9 +41,10 @@ log "Using iptables binary: $IPT ${IPT_VER:+($IPT_VER)}"
 # VPN_SUBNET handling (CIDR)
 # -----------------------------
 # Written into ocserv.conf on the first start, and used for the NAT rules on
-# every start. Without VPN_SUBNET, NAT follows an existing ocserv.conf.
+# every start. Without VPN_SUBNET, NAT follows an existing ocserv.conf that
+# has one client network; with several (virtual hosts), the default stays.
 if [ -z "${VPN_SUBNET:-}" ] && [ -f "$CONF_FILE" ]; then
-  VPN_SUBNET="$(conf_pools "$CONF_FILE" | sed -n 's/^- //p')"
+  VPN_SUBNET="$(conf_pools "$CONF_FILE" | awk '{ n++; p = $2 } END { if (n == 1) print p }')"
 fi
 VPN_SUBNET="${VPN_SUBNET:-10.10.10.0/24}"
 
@@ -326,7 +327,11 @@ if [ -f "$TEMPL_DIR/ocserv.conf.tmpl" ]; then
     mv "$CONF_FILE.new" "$CONF_FILE"
     check_auth_config
     if [ ! -s "$AUTH_DIR/passwd" ]; then
-      log "No users yet. Add one: docker exec -it <container> ocs user add <name>"
+      case "$AUTH_MODE" in
+        cert) log "To let a user in: docker exec -it <container> ocs client issue <name> --p12" ;;
+        password-and-cert) log "To let a user in, run both: docker exec -it <container> ocs user add <name>; ... ocs client issue <name> --p12" ;;
+        *)    log "No users yet. Add one: docker exec -it <container> ocs user add <name>" ;;
+      esac
     fi
   fi
 fi
