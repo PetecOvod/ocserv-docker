@@ -187,11 +187,11 @@ isolate-workers = true
 
 # Limit the number of clients. Unset or set to zero for unlimited.
 #max-clients = 1024
-max-clients = 10
+max-clients = 128
 
 # Limit the number of identical clients (i.e., users connecting 
 # multiple times). Unset or set to zero for unlimited.
-max-same-clients = 2
+max-same-clients = 5
 
 # When the server receives connections from a proxy, like haproxy
 # which supports the proxy protocol, set this to obtain the correct
@@ -315,7 +315,8 @@ auth-timeout = 240
 # The time (in seconds) that a client is allowed to stay idle (no traffic)
 # before being disconnected. Unset to disable.
 # Clients do not reconnect after it. Clients that are gone are detected by
-# dpd / mobile-dpd, so this is needed only to log out unattended devices.
+# dpd / mobile-dpd; idle ones that still answer stay connected and count
+# towards max-clients and max-same-clients.
 #idle-timeout = 1200
 
 # The time (in seconds) that a mobile client is allowed to stay idle (no

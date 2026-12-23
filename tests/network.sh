@@ -67,14 +67,15 @@ doctor() {  # <expected exit code> <expected text>
   grep -qF -- "$2" "$WORK/doctor" || { cat "$WORK/doctor" >&2; fail "ocs doctor: no '$2'"; }
 }
 
-# Log in and reach the internet through the tunnel.
+# Log in and reach the internet through the tunnel; extra arguments go to
+# openconnect.
 traffic() {
   docker exec "$NAME" sh -c 'echo "net:*:$(openssl passwd -6 net-pass)" > /etc/ocserv/auth/passwd'
   ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")"
   pin="$(docker exec "$NAME" cat /etc/ocserv/cert/server-cert.pem | openssl x509 -pubkey -noout \
     | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)"
   echo net-pass > "$WORK/pass"
-  openconnect -v --non-inter --servercert "pin-sha256:$pin" -u net --passwd-on-stdin \
+  openconnect -v --non-inter --servercert "pin-sha256:$pin" -u net --passwd-on-stdin "$@" \
     --script-tun --script "ocproxy -D $SOCKS_PORT" "https://$ip/" <"$WORK/pass" >"$WORK/oc.log" 2>&1 &
   OC_PID=$!
   code=""
@@ -107,11 +108,12 @@ log "without VPN_SUBNET, NAT follows ocserv.conf"
 start
 not_logged "WARNING"
 logged "VPN_SUBNET='10.77.1.0/24'"
-traffic
-
-log "defaults sent to clients: no idle timeout, no search domain"
-grep -q "^X-CSTP-Idle-Timeout: none" "$WORK/oc.log" || { cat "$WORK/oc.log" >&2; fail "clients get an idle timeout"; }
-if grep "^X-CSTP-Default-Domain" "$WORK/oc.log" >&2; then fail "clients get a search domain"; fi
+for os in linux-64 android; do
+  traffic --os="$os"
+  log "defaults sent to a client ($os): no idle timeout, no search domain"
+  grep -qi "X-CSTP-Idle-Timeout: none" "$WORK/oc.log" || { cat "$WORK/oc.log" >&2; fail "$os: the client gets an idle timeout"; }
+  if grep -i "X-CSTP-Default-Domain" "$WORK/oc.log" >&2; then fail "$os: the client gets a search domain"; fi
+done
 
 log "VPN_SUBNET that contains the client network: no warning"
 start -e VPN_SUBNET=10.77.0.0/16
