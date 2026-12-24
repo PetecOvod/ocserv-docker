@@ -482,13 +482,12 @@ ipv6-subnet-prefix = 128
 
 # Whether to tunnel all DNS queries via the VPN. This is the default
 # when a default route is set.
-tunnel-all-dns = true
+# (tunnel-all-dns and dns: from VPN_ROUTES and VPN_DNS on the first start)
 
 # The advertized DNS server. Use multiple lines for
 # multiple servers.
 # dns = fc00::4be0
-dns = 8.8.8.8
-dns = 1.1.1.1
+${DNS_CONFIG}
 
 # The NBNS server (if any)
 #nbns = 192.168.1.3
@@ -531,7 +530,8 @@ ping-leases = false
 #route = 172.16.0.0/12
 #route = 192.168.0.0/16
 #route = fd00::/8
-route = default
+# (from VPN_ROUTES on the first start)
+${ROUTE_CONFIG}
 
 # Subsets of the routes above that will not be routed by
 # the server.

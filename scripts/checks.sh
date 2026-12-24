@@ -99,3 +99,33 @@ cert_key_pairs() {
     END { for (i = 1; i <= nc; i++) print c[i] "|" k[i] }
   ' "$1"
 }
+
+# IPv4 networks of a list (separated by commas or spaces) as CIDR, one per
+# line: "192.168.1.5/24", "192.168.1.0/255.255.255.0" -> 192.168.1.0/24, a
+# single address -> /32. Anything else comes out as "invalid <entry>".
+cidr_list() {
+  printf '%s\n' "$1" | tr ', \t' '\n\n\n' | awk '
+    function num(ip,   a, i, n) {
+      if (split(ip, a, ".") != 4) return -1
+      for (i = 1; i <= 4; i++) { if (a[i] !~ /^[0-9]+$/ || a[i] > 255) return -1; n = n * 256 + a[i] }
+      return n
+    }
+    function norm(s,   x, n, ip, p, size) {
+      n = split(s, x, "/"); ip = num(x[1])
+      if (n > 2 || ip < 0) return ""
+      if (n == 1) p = 32
+      else if (x[2] ~ /^[0-9]+$/) { p = x[2] + 0; if (p > 32) return "" }
+      else {
+        size = num(x[2]); if (size < 0) return ""
+        size = 4294967296 - size; p = 32
+        while (size > 1) { size /= 2; p-- }
+        if (size != 1) return ""
+      }
+      size = 2 ^ (32 - p); ip = int(ip / size) * size
+      return sprintf("%d.%d.%d.%d/%d", int(ip / 16777216), int(ip / 65536) % 256, int(ip / 256) % 256, ip % 256, p)
+    }
+    { sub(/\r$/, "") }
+    $0 == "" { next }
+    { c = norm($0); if (c == "") c = "invalid " $0; if (!(c in seen)) print c; seen[c] = 1 }
+  '
+}

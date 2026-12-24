@@ -69,6 +69,8 @@ Add under `services.ocserv.environment`:
 environment:
   # Base
   - VPN_SUBNET=10.10.10.0/24
+  - VPN_ROUTES=default         # all traffic, or only some networks: see "All traffic or only your networks"
+  # - VPN_DNS=192.168.1.1      # DNS servers for the clients
   - USE_IPTABLES_NFT=true      # set false on legacy hosts (e.g. Synology)
   - ENABLE_DTLS=true           # set false to force TCP-only (DTLS/UDP disabled)
   - AUTH_MODE=password-or-cert # see "Authentication modes" below
@@ -120,7 +122,7 @@ cap_add:
 ```yaml
 services:
   ocserv:
-    image: docker.io/petecovod/ocserv:1.0
+    image: docker.io/petecovod/ocserv:1
     container_name: ocserv
     ports:
       - "43443:443/tcp"
@@ -146,6 +148,28 @@ services:
     restart: unless-stopped
     network_mode: "bridge"
 ```
+
+---
+
+## 🧭 All traffic or only your networks
+
+| `VPN_ROUTES` | What goes through the VPN |
+|---|---|
+| `default` (default) | all traffic of the client |
+| `192.168.1.0/24, 10.0.0.0/8` | only these networks (split tunnel); the rest goes directly |
+
+`VPN_DNS` sets the DNS servers for the clients, for example your router, so
+that local names work: `VPN_DNS=192.168.1.1`. All DNS queries then go to them
+through the VPN. Without `VPN_DNS`, clients use `8.8.8.8` and `1.1.1.1` when
+all traffic goes through the VPN, and keep their own DNS in a split tunnel.
+
+Both accept IPv4 only, separated by commas or spaces, and are written into
+`ocserv.conf` on the first start. If an existing file has other `route` or
+`dns` lines, the log shows what to replace them with; edit the file and restart
+the container.
+
+`VPN_ROUTES` tells clients what to send; it is not a firewall. To block access
+to other networks, see `restrict-user-to-routes` in `ocserv.conf`.
 
 ---
 
