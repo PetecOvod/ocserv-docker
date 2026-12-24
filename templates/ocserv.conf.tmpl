@@ -187,11 +187,11 @@ isolate-workers = true
 
 # Limit the number of clients. Unset or set to zero for unlimited.
 #max-clients = 1024
-max-clients = 10
+max-clients = 128
 
 # Limit the number of identical clients (i.e., users connecting 
 # multiple times). Unset or set to zero for unlimited.
-max-same-clients = 2
+max-same-clients = 5
 
 # When the server receives connections from a proxy, like haproxy
 # which supports the proxy protocol, set this to obtain the correct
@@ -314,11 +314,14 @@ auth-timeout = 240
 
 # The time (in seconds) that a client is allowed to stay idle (no traffic)
 # before being disconnected. Unset to disable.
-idle-timeout = 1200
+# Clients do not reconnect after it. Clients that are gone are detected by
+# dpd / mobile-dpd; idle ones that still answer stay connected and count
+# towards max-clients and max-same-clients.
+#idle-timeout = 1200
 
 # The time (in seconds) that a mobile client is allowed to stay idle (no
 # traffic) before being disconnected. Unset to disable.
-mobile-idle-timeout = 1800
+#mobile-idle-timeout = 1800
 
 # The duration (in seconds) an IP address remains banned
 # after exceeding max-ban-score (formerly min-reauth-time).
@@ -449,8 +452,9 @@ device = vpns
 # same for the same user when possible.
 predictable-ips = true
 
-# The default domain to be advertised
-default-domain = example.com
+# The default domain to be advertised: clients add it to short host names
+# (with example.com, "nas" is looked up as "nas.example.com").
+#default-domain = example.com
 
 # The pool of addresses that leases will be given from. If the leases
 # are given via Radius, or via the explicit-ip? per-user config option then 
