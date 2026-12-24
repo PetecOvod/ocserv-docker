@@ -164,8 +164,9 @@ through the VPN. Without `VPN_DNS`, clients use `8.8.8.8` and `1.1.1.1` when
 all traffic goes through the VPN, and keep their own DNS in a split tunnel.
 
 Both accept IPv4 only, separated by commas or spaces, and are written into
-`ocserv.conf` on the first start. If they do not match an existing file, the
-log shows the lines to change; edit them and restart the container.
+`ocserv.conf` on the first start. If an existing file has other `route` or
+`dns` lines, the log shows what to replace them with; edit the file and restart
+the container.
 
 `VPN_ROUTES` tells clients what to send; it is not a firewall. To block access
 to other networks, see `restrict-user-to-routes` in `ocserv.conf`.

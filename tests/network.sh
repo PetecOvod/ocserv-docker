@@ -150,7 +150,9 @@ log "invalid VPN_ROUTES or VPN_DNS stops the start"
 for bad in 192.168.1.0/33 lan "default, 10.0.0.0/8" fd00::/8 10.0.0.0/255.0.255.0; do
   refuses "VPN_ROUTES='$bad' is not valid" --cap-add NET_ADMIN --device /dev/net/tun -e "VPN_ROUTES=$bad"
 done
-refuses "VPN_DNS='dns.google' is not valid" --cap-add NET_ADMIN --device /dev/net/tun -e VPN_DNS=dns.google
+for bad in dns.google bad/32 192.168.1.1/24; do
+  refuses "VPN_DNS='$bad' is not valid" --cap-add NET_ADMIN --device /dev/net/tun -e "VPN_DNS=$bad"
+done
 
 log "all traffic: the default DNS, or VPN_DNS"
 fresh

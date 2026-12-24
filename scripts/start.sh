@@ -283,7 +283,7 @@ else
   VPN_DNS="${VPN_DNS:-8.8.8.8, 1.1.1.1}"
 fi
 dns="$(cidr_list "${VPN_DNS:-}")"
-if printf '%s\n' "$dns" | grep -qv '/32$' && [ -n "${VPN_DNS:-}" ]; then
+if [ -n "${VPN_DNS:-}" ] && printf '%s\n' "$dns" | grep -Eqv '^[0-9.]+/32$'; then
   log "ERROR: VPN_DNS='$VPN_DNS' is not valid; use IPv4 addresses like '192.168.1.1, 1.1.1.1'"
   exit 1
 fi
