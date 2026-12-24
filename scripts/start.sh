@@ -260,6 +260,77 @@ check_auth_config() {
     exit 1
   fi
 }
+# -------------------------------------
+# What goes through the VPN: VPN_ROUTES, VPN_DNS
+# -------------------------------------
+# VPN_ROUTES: "default" (all traffic, the default) or the networks behind
+# the VPN, e.g. "192.168.1.0/24, 10.0.0.0/8" (split tunnel).
+# VPN_DNS: DNS servers for the clients. Default: public ones for all
+# traffic; none for a split tunnel (clients keep their own DNS).
+# Like AUTH_MODE, written into ocserv.conf on the first start only.
+VPN_ROUTES_SET="${VPN_ROUTES:+yes}"
+VPN_DNS_SET="${VPN_DNS:+yes}"
+VPN_ROUTES="${VPN_ROUTES:-default}"
+routes=default
+if [ "$VPN_ROUTES" != default ]; then
+  routes="$(cidr_list "$VPN_ROUTES")"
+  case "$routes" in
+    ''|*invalid*)
+      log "ERROR: VPN_ROUTES='$VPN_ROUTES' is not valid; use 'default' (all traffic) or IPv4 networks like '192.168.1.0/24, 10.0.0.0/8'"
+      exit 1 ;;
+  esac
+else
+  VPN_DNS="${VPN_DNS:-8.8.8.8, 1.1.1.1}"
+fi
+dns="$(cidr_list "${VPN_DNS:-}")"
+if printf '%s\n' "$dns" | grep -qv '/32$' && [ -n "${VPN_DNS:-}" ]; then
+  log "ERROR: VPN_DNS='$VPN_DNS' is not valid; use IPv4 addresses like '192.168.1.1, 1.1.1.1'"
+  exit 1
+fi
+DNS_CONFIG="tunnel-all-dns = false"
+[ -z "$dns" ] || DNS_CONFIG="tunnel-all-dns = true
+$(echo "$dns" | sed 's/^/dns = /; s,/32$,,')"
+# In a split tunnel the DNS servers must be reached through the VPN too.
+if [ "$routes" != default ]; then
+  for server in $dns; do
+    covered=""
+    for net in $routes; do if cidr_inside "$server" "$net"; then covered=yes; fi; done
+    [ -n "$covered" ] || routes="$routes
+$server"
+  done
+fi
+ROUTE_CONFIG="$(echo "$routes" | sed 's/^/route = /')"
+export DNS_CONFIG ROUTE_CONFIG
+
+# VPN_ROUTES or VPN_DNS set, but an existing ocserv.conf says otherwise.
+check_routes_config() {
+  conf_dns="$(cidr_list "$(conf_top_lines dns | sed 's/^dns //')")"
+  if [ -n "$VPN_DNS_SET" ] && [ "$(echo "$conf_dns" | sort)" != "$(echo "$dns" | sort)" ]; then
+    log "WARNING: VPN_DNS=$VPN_DNS is not used: $CONF_FILE has other 'dns' lines. To apply it, replace them with"
+    echo "$DNS_CONFIG" | while IFS= read -r line; do log "    $line"; done
+  fi
+  [ -n "$VPN_ROUTES_SET" ] || return 0
+  conf_routes="$(conf_top_lines route | sed 's/^route //')"
+  case "
+$conf_routes
+" in
+    *"
+default
+"*|"
+
+") conf_routes=default ;;
+    *) conf_routes="$(cidr_list "$conf_routes" | grep -v '^invalid')" || true ;;   # leaves out IPv6
+  esac
+  differs=""
+  for net in $routes; do echo "$conf_routes" | grep -qxF "$net" || differs=yes; done
+  for net in $conf_routes; do
+    printf '%s\n' "$routes" "$conf_dns" | grep -qxF "$net" || differs=yes
+  done
+  [ -n "$differs" ] || return 0
+  log "WARNING: VPN_ROUTES=$VPN_ROUTES is not used: $CONF_FILE has other 'route' lines. To apply it, replace them with"
+  echo "$ROUTE_CONFIG" | while IFS= read -r line; do log "    $line"; done
+}
+
 # Check an existing ocserv.conf before anything is written.
 if [ -f "$CONF_FILE" ]; then
   check_auth_config
@@ -321,6 +392,7 @@ fi
 if [ -f "$TEMPL_DIR/ocserv.conf.tmpl" ]; then
   if [ -f "$CONF_FILE" ]; then
     log "Using existing ocserv.conf: $CONF_FILE"
+    check_routes_config
   else
     log "Generating ocserv.conf from template -> $CONF_FILE"
     envsubst < "$TEMPL_DIR/ocserv.conf.tmpl" > "$CONF_FILE.new"

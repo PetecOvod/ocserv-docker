@@ -140,6 +140,47 @@ docker exec "$NAME" sh -c '"$(sed -n s/^IPT=//p /run/ocserv-network)" -t nat -F 
 doctor 1 "IPv4 forwarding is off"
 grep -qF "NAT rules for 10.77.1.0/24 are gone" "$WORK/doctor" || fail "ocs doctor missed the NAT rules"
 
+header() { grep -i "X-CSTP-$1:" "$WORK/oc.log" | sed 's/^[^:]*: *//' | tr -d '\r' | sort | tr '\n' ' '; }
+sent() {  # <header> <expected values>
+  [ "$(header "$1")" = "$2" ] || { cat "$WORK/oc.log" >&2; fail "$1: got '$(header "$1")', expected '$2'"; }
+}
+fresh() { docker rm -f "$NAME" >/dev/null 2>&1 || true; docker volume rm -f "$VOLUME" >/dev/null; start "$@"; }
+
+log "invalid VPN_ROUTES or VPN_DNS stops the start"
+for bad in 192.168.1.0/33 lan "default, 10.0.0.0/8" fd00::/8 10.0.0.0/255.0.255.0; do
+  refuses "VPN_ROUTES='$bad' is not valid" --cap-add NET_ADMIN --device /dev/net/tun -e "VPN_ROUTES=$bad"
+done
+refuses "VPN_DNS='dns.google' is not valid" --cap-add NET_ADMIN --device /dev/net/tun -e VPN_DNS=dns.google
+
+log "all traffic: the default DNS, or VPN_DNS"
+fresh
+traffic
+sent Split-Include ""; sent DNS "1.1.1.1 8.8.8.8 "; sent Tunnel-All-DNS "true "
+fresh -e VPN_DNS=9.9.9.9
+traffic
+sent Split-Include ""; sent DNS "9.9.9.9 "; sent Tunnel-All-DNS "true "
+
+log "split tunnel: only the given networks, the client keeps its DNS"
+fresh -e "VPN_ROUTES=192.168.1.5/24,10.20.0.0/255.255.0.0"
+traffic
+sent Split-Include "10.20.0.0/255.255.0.0 192.168.1.0/255.255.255.0 "; sent DNS ""; sent Tunnel-All-DNS "false "
+
+log "existing ocserv.conf: a warning only if VPN_ROUTES or VPN_DNS differ"
+start
+not_logged "WARNING"
+start -e "VPN_ROUTES=10.20.0.0/16 192.168.1.0/24"
+not_logged "WARNING"
+start -e VPN_ROUTES=default -e VPN_DNS=192.168.1.1
+logged "WARNING: VPN_ROUTES=default is not used"
+logged "WARNING: VPN_DNS=192.168.1.1 is not used"
+
+log "split tunnel with VPN_DNS: a server outside the networks gets a route"
+fresh -e VPN_ROUTES=1.1.1.0/24 -e "VPN_DNS=1.1.1.1 9.9.9.9"
+traffic
+sent Split-Include "1.1.1.0/255.255.255.0 9.9.9.9/255.255.255.255 "; sent DNS "1.1.1.1 9.9.9.9 "; sent Tunnel-All-DNS "true "
+start -e VPN_ROUTES=1.1.1.0/24
+not_logged "WARNING"
+
 log "client networks of ocserv.conf: virtual hosts, CIDR and netmask forms"
 cat > "$WORK/pools.conf" <<'EOF'
 #ipv4-network = 1.1.1.0
