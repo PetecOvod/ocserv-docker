@@ -122,7 +122,7 @@ cap_add:
 ```yaml
 services:
   ocserv:
-    image: docker.io/petecovod/ocserv:1.0
+    image: docker.io/petecovod/ocserv:1
     container_name: ocserv
     ports:
       - "43443:443/tcp"
