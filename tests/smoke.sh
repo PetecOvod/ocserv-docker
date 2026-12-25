@@ -11,6 +11,8 @@
 # The container uses host networking and port 443 and adds NAT rules on the
 # host; run it on a CI runner or a throwaway VM.
 set -euo pipefail
+# shellcheck source=tests/common.sh
+. "$(dirname "$0")/common.sh"
 # Under pipefail, "cmd | grep -q" fails when grep exits early and cmd gets
 # SIGPIPE on a later write; read the whole output (grep >/dev/null) instead.
 
@@ -63,7 +65,8 @@ HTTP_PID=$!
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 log "starting $IMAGE"
-docker run -d --name "$NAME" --network host \
+local_template "$IMAGE" "$WORK/ocserv.conf.tmpl"
+docker run -d --name "$NAME" --network host -v "$WORK/ocserv.conf.tmpl:/etc/ocserv/templates/ocserv.conf.tmpl:ro" \
   --cap-add NET_ADMIN --device /dev/net/tun \
   -e SRV_CN=vpn.example.test -e SRV_CA="Smoke Test CA" \
   -e VPN_SUBNET=10.10.10.0/24 -e ENABLE_DTLS=false \
@@ -76,6 +79,10 @@ for _ in $(seq 60); do
   sleep 1
 done
 docker logs "$NAME" 2>&1 | grep "initialized OpenConnect VPN Server" >/dev/null || fail "ocserv did not start in 60 s"
+if docker logs "$NAME" 2>&1 | grep -F "bind() failed" >/dev/null; then
+  as_root ss -tanp 'sport = :443' >&2 || true
+  fail "port 443 of this host is in use"
+fi
 log "ocserv started: $(docker exec "$NAME" ocserv --version 2>&1 | grep -m1 "OpenConnect")"
 if docker logs "$NAME" 2>&1 | grep -F "was replaced by" >"$WORK/renamed.log"; then
   cat "$WORK/renamed.log" >&2; fail "the generated ocserv.conf uses a renamed option"
@@ -114,6 +121,7 @@ log "wrong password is rejected"
 if echo "wrong-$USER_PASS" | timeout 30 "${OC[@]}" --passwd-on-stdin -u "$USER_NAME" --authenticate "$URL" >"$WORK/bad.log" 2>&1; then
   fail "login with a wrong password succeeded"
 fi
+grep -qi "login failed" "$WORK/bad.log" || { cat "$WORK/bad.log" >&2; fail "no answer to a wrong password"; }
 
 log "password login, traffic through the tunnel"
 echo "$USER_PASS" > "$WORK/pass"

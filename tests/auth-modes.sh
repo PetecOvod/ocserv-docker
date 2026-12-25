@@ -8,6 +8,8 @@
 # The containers use host networking and port 443; run it on a CI runner or
 # a throwaway VM, not at the same time as tests/smoke.sh.
 set -euo pipefail
+# shellcheck source=tests/common.sh
+. "$(dirname "$0")/common.sh"
 
 IMAGE="${1:-ocserv:ci}"
 NAME="ocserv-auth"
@@ -40,7 +42,7 @@ volume() { docker volume create "$PREFIX-$1" >/dev/null; VOLUMES+=("$PREFIX-$1")
 start() {
   conf="$1"; shift
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  docker run -d --name "$NAME" --network host \
+  docker run -d --name "$NAME" --network host -v "$WORK/ocserv.conf.tmpl:/etc/ocserv/templates/ocserv.conf.tmpl:ro" \
     --cap-add NET_ADMIN --device /dev/net/tun \
     -v "$PREFIX-cert:/etc/ocserv/cert" -v "$PREFIX-auth:/etc/ocserv/auth" \
     -v "$PREFIX-$conf:/etc/ocserv/config" \
@@ -125,6 +127,7 @@ expect() {
 for v in cert auth; do volume "$v"; done
 
 log "setup: CA, server certificate, users alice and bob, client certificates"
+local_template "$IMAGE" "$WORK/ocserv.conf.tmpl"
 volume setup
 start setup
 docker exec "$NAME" sh -c "
