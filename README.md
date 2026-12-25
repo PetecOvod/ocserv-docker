@@ -267,6 +267,10 @@ forwarding, NAT and the server certificate, and says what to change. Problems
 with the tunnel device, forwarding and `VPN_SUBNET` are also reported in
 `docker logs ocserv` at every start.
 
+The output of `ocs doctor` includes every host name in your server
+certificates. Remove the names you do not want to publish before you paste it
+into an issue or a chat.
+
 | What you see | What to check |
 |---|---|
 | The container stops with `cannot create VPN tunnels` | `devices: [/dev/net/tun]` and `cap_add: [NET_ADMIN]` in compose; if the host has no `/dev/net/tun`, run `modprobe tun` there |
