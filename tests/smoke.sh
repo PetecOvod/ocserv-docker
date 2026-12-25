@@ -76,6 +76,10 @@ for _ in $(seq 60); do
   sleep 1
 done
 docker logs "$NAME" 2>&1 | grep "initialized OpenConnect VPN Server" >/dev/null || fail "ocserv did not start in 60 s"
+if docker logs "$NAME" 2>&1 | grep -F "bind() failed" >/dev/null; then
+  as_root ss -tanp 'sport = :443' >&2 || true
+  fail "port 443 of this host is in use"
+fi
 log "ocserv started: $(docker exec "$NAME" ocserv --version 2>&1 | grep -m1 "OpenConnect")"
 if docker logs "$NAME" 2>&1 | grep -F "was replaced by" >"$WORK/renamed.log"; then
   cat "$WORK/renamed.log" >&2; fail "the generated ocserv.conf uses a renamed option"
@@ -114,6 +118,7 @@ log "wrong password is rejected"
 if echo "wrong-$USER_PASS" | timeout 30 "${OC[@]}" --passwd-on-stdin -u "$USER_NAME" --authenticate "$URL" >"$WORK/bad.log" 2>&1; then
   fail "login with a wrong password succeeded"
 fi
+grep -qi "login failed" "$WORK/bad.log" || { cat "$WORK/bad.log" >&2; fail "no answer to a wrong password"; }
 
 log "password login, traffic through the tunnel"
 echo "$USER_PASS" > "$WORK/pass"
