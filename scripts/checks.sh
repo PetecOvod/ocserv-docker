@@ -129,3 +129,32 @@ cidr_list() {
     { c = norm($0); if (c == "") c = "invalid " $0; if (!(c in seen)) print c; seen[c] = 1 }
   '
 }
+
+# IPv6 through the VPN (VPN_IPV6=nat). The client networks (ipv6-network) of
+# all sections of the ocserv.conf $1, one per line.
+conf_pools6() {
+  sed -n 's/^[ \t]*ipv6-network[ \t]*=[ \t]*"\{0,1\}\([0-9A-Fa-f:]*\/[0-9]*\).*/\1/p' "$1"
+}
+# The interface of the IPv6 default route; prints nothing without one.
+wan6_if() {
+  ip -6 route list default 2>/dev/null | awk '
+    { for (i = 1; i < NF; i++) if ($i == "dev" && $(i+1) != "lo") { print $(i+1); exit } }'
+}
+# Why NAT for IPv6 cannot work with the ocserv.conf $1; nothing when it can.
+nat6_problem() {
+  pools="$(conf_pools6 "$1")"
+  if [ -z "$(wan6_if)" ]; then
+    echo "the container has no IPv6 default route; turn on IPv6 for its Docker network ('enable_ipv6: true' in compose), or, with host networking, on the host"
+  elif [ "$(cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null)" != 1 ]; then
+    echo "IPv6 forwarding is off; add 'sysctls: [net.ipv6.conf.all.forwarding=1]' (docker run: --sysctl net.ipv6.conf.all.forwarding=1), or, with host networking, set it on the host"
+  elif [ -z "$pools" ]; then
+    echo "$1 has no ipv6-network, so IPv6 of the clients bypasses the VPN; add 'ipv6-network = fda9:4efe:7e3b:03ea::/48' and 'ipv6-subnet-prefix = 128'"
+  elif [ "$(echo "$pools" | wc -l)" -gt 1 ]; then
+    echo "$1 has several ipv6-network lines; only one is supported"
+  else
+    case "$pools" in
+      [Ff][CcDd]??:*) ;;
+      *) echo "ipv6-network $pools in $1 is not a private network (fc00::/7); route it to this server instead of using NAT" ;;
+    esac
+  fi
+}

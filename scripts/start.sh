@@ -31,8 +31,10 @@ USE_IPTABLES_NFT="${USE_IPTABLES_NFT:-true}"
 _lower="$(echo "$USE_IPTABLES_NFT" | tr '[:upper:]' '[:lower:]')"
 if [ "$_lower" = "false" ] || [ "$_lower" = "0" ] || [ "$_lower" = "no" ]; then
   IPT="$(command -v iptables-legacy 2>/dev/null || echo /usr/sbin/iptables-legacy)"
+  IP6T="$(command -v ip6tables-legacy 2>/dev/null || echo /usr/sbin/ip6tables-legacy)"
 else
   IPT="$(command -v iptables 2>/dev/null || echo /usr/sbin/iptables)"
+  IP6T="$(command -v ip6tables 2>/dev/null || echo /usr/sbin/ip6tables)"
 fi
 IPT_VER="$($IPT -V 2>/dev/null | head -n1 || true)"
 log "Using iptables binary: $IPT ${IPT_VER:+($IPT_VER)}"
@@ -152,6 +154,52 @@ cleanup_iptables() {
   # delete our chains
   ipt_flush_del_chain filter "$FWD_CHAIN"
   ipt_flush_del_chain nat    "$NAT_CHAIN"
+}
+
+# -------------------------------------
+# IPv6 (VPN_IPV6)
+# -------------------------------------
+# VPN_IPV6: off (default) | nat. Off: ip6tables is not touched; clients still
+# get an IPv6 address and route, so their IPv6 does not bypass the VPN, but
+# it goes nowhere.
+VPN_IPV6="${VPN_IPV6:-off}"
+case "$VPN_IPV6" in
+  off|nat) ;;
+  *) log "ERROR: VPN_IPV6='$VPN_IPV6' is not valid; use off or nat"; exit 1 ;;
+esac
+
+cleanup_ip6tables() {
+  "$IP6T" -t filter -D FORWARD -j "$FWD_CHAIN" || true
+  "$IP6T" -t nat -D POSTROUTING -j "$NAT_CHAIN" || true
+  for t in "filter $FWD_CHAIN" "nat $NAT_CHAIN"; do
+    "$IP6T" -t "${t% *}" -F "${t#* }" || true
+    "$IP6T" -t "${t% *}" -X "${t#* }" || true
+  done
+} >/dev/null 2>&1
+apply_ip6tables() {  # <client network> <interface>
+  cleanup_ip6tables
+  "$IP6T" -t nat -N "$NAT_CHAIN" &&
+  "$IP6T" -t nat -A "$NAT_CHAIN" -s "$1" -o "$2" -j MASQUERADE &&
+  "$IP6T" -t nat -A POSTROUTING -j "$NAT_CHAIN" &&
+  "$IP6T" -t filter -N "$FWD_CHAIN" &&
+  "$IP6T" -t filter -A "$FWD_CHAIN" -i vpns+ -o "$2" -s "$1" -j ACCEPT &&
+  "$IP6T" -t filter -A "$FWD_CHAIN" -i "$2" -o vpns+ -d "$1" -m state --state RELATED,ESTABLISHED -j ACCEPT &&
+  "$IP6T" -t filter -I FORWARD -j "$FWD_CHAIN"
+}
+# A failure here must not take down the VPN: IPv4 works without it.
+start_ipv6() {
+  [ "$VPN_IPV6" = nat ] || return 0
+  problem="$(nat6_problem "$CONF_FILE")"
+  if [ -z "$problem" ]; then
+    pool6="$(conf_pools6 "$CONF_FILE")"; wan6="$(wan6_if)"
+    if apply_ip6tables "$pool6" "$wan6"; then
+      log "IPv6: NAT for $pool6 through $wan6"
+      return 0
+    fi
+    cleanup_ip6tables
+    problem="ip6tables cannot set up NAT (see above); the kernel may lack IPv6 NAT"
+  fi
+  log "WARNING: VPN_IPV6=nat does not work, clients have IPv4 only: $problem"
 }
 
 # -------------------------------------
@@ -472,6 +520,7 @@ shutdown() {
   fi
   # cleanup iptables
   cleanup_iptables
+  [ "$VPN_IPV6" != nat ] || cleanup_ip6tables
   exit $code
 }
 on_term() {
@@ -490,7 +539,9 @@ trap shutdown EXIT
 
 # Apply rules before starting ocserv
 apply_iptables
-printf 'IPT=%s\nWAN_IF=%s\nVPN_SUBNET=%s\n' "$IPT" "$WAN_IF" "$VPN_SUBNET" > "$NET_STATE"
+start_ipv6
+printf 'IPT=%s\nWAN_IF=%s\nVPN_SUBNET=%s\nIP6T=%s\nVPN_IPV6=%s\n' \
+  "$IPT" "$WAN_IF" "$VPN_SUBNET" "$IP6T" "$VPN_IPV6" > "$NET_STATE"
 
 # Clients would connect, but get no traffic through: say so.
 ip_forward_on || log "WARNING: IPv4 forwarding is off (net.ipv4.ip_forward=0): clients connect and have no internet access. To fix: $IP_FORWARD_HINT"

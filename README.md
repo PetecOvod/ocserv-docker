@@ -71,6 +71,7 @@ environment:
   - VPN_SUBNET=10.10.10.0/24
   - VPN_ROUTES=default         # all traffic, or only some networks: see "All traffic or only your networks"
   # - VPN_DNS=192.168.1.1      # DNS servers for the clients
+  # - VPN_IPV6=nat             # IPv6 through the VPN: see "IPv6"
   - USE_IPTABLES_NFT=true      # set false on legacy hosts (e.g. Synology)
   - ENABLE_DTLS=true           # set false to force TCP-only (DTLS/UDP disabled)
   - AUTH_MODE=password-or-cert # see "Authentication modes" below
@@ -173,6 +174,36 @@ to other networks, see `restrict-user-to-routes` in `ocserv.conf`.
 
 ---
 
+## 🌐 IPv6
+
+By default only IPv4 works through the VPN. When all traffic goes through it,
+clients also send their IPv6 into the tunnel, where it is dropped: nothing
+bypasses the VPN. Do not remove `ipv6-network` from `ocserv.conf`: without it
+the IPv6 traffic of some clients goes around the VPN.
+
+`VPN_IPV6=nat` gives clients IPv6 through the server. The container needs IPv6
+itself:
+
+```yaml
+services:
+  ocserv:
+    environment:
+      - VPN_IPV6=nat
+    sysctls:
+      - net.ipv6.conf.all.forwarding=1
+    networks: [vpn]          # instead of network_mode
+networks:
+  vpn:
+    enable_ipv6: true
+```
+
+With host networking, set the sysctl on the host instead; if the host gets its
+IPv6 route from router advertisements, it also needs `accept_ra = 2` on that
+interface. If something is missing, IPv4 keeps working, and the log and
+`ocs doctor` say what to change.
+
+---
+
 ## ⚡ DTLS (UDP) and `ENABLE_DTLS`
 
 OpenConnect uses TCP (CSTP) for control and can use DTLS over UDP for data when available.
@@ -242,6 +273,7 @@ with the tunnel device, forwarding and `VPN_SUBNET` are also reported in
 | Connected, internet works, but the home or office network does not | The network the client is in uses the same addresses (often `192.168.0.0/24` or `192.168.1.0/24`) as the one behind the VPN, or as `VPN_SUBNET`: change one of them |
 | `Cookie is not acceptable` (HTTP 401) | The session has ended: log in again. If it happens right after every login, see `docker logs ocserv` |
 | Disconnected after 20–30 minutes without traffic | `ocserv.conf` written by an image before 1.3 limits idle time: remove the `idle-timeout` and `mobile-idle-timeout` lines |
+| IPv6 sites do not open | IPv6 is off by default, see [IPv6](#-ipv6) |
 | Slow, or stalls on some networks | UDP may be filtered: compare with `udp-port = 0` in `ocserv.conf` (TCP only) |
 | Untrusted server warning | The address in the client must be a name in the certificate (`ocs doctor` prints them), and the certificate must be public or its CA installed on the device |
 | Cannot connect at all | The published port, the firewall of the host, port forwarding in the router, the DNS record |

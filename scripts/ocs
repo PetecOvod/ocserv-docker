@@ -429,6 +429,21 @@ EOF
   if [ -z "$p" ]; then ok "client addresses are covered by NAT"
   else echo "$p" | while IFS= read -r line; do notice "$line"; done; fi
 
+  if [ "$(sed -n 's/^VPN_IPV6=//p' "$NET_STATE")" = nat ]; then
+    p="$(nat6_problem "$conf")"
+    if [ -n "$p" ]; then
+      problem "IPv6 does not work through the VPN: $p"
+    elif ip6t="$(sed -n 's/^IP6T=//p' "$NET_STATE")" && pool6="$(conf_pools6 "$conf")" &&
+         "$ip6t" -t nat -C POSTROUTING -j OCSERV_NAT 2>/dev/null &&
+         "$ip6t" -t nat -C OCSERV_NAT -s "$pool6" -o "$(wan6_if)" -j MASQUERADE 2>/dev/null; then
+      ok "IPv6: NAT rules for $pool6"
+    else
+      problem "IPv6 does not work through the VPN: the NAT rules are missing; restart the container and see its log"
+    fi
+  else
+    info "IPv6 through the VPN is off (VPN_IPV6=nat turns it on)"
+  fi
+
   certs="$(cert_key_pairs "$conf")"
   [ -n "$certs" ] || certs="$SERVER_CERT|"
   while IFS='|' read -r cert _; do
