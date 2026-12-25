@@ -391,6 +391,8 @@ $PROG doctor — check the server: tunnel device, forwarding, NAT, certificate
 
 Exits with 1 if something is broken. It cannot see what is outside the
 container: published ports, the host's firewall, the router, DNS records.
+The output includes the host names in the server certificates: remove them
+before you publish it.
 EOF
       return 0 ;;
     *) die "usage: $PROG doctor" ;;
