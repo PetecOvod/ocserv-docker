@@ -7,6 +7,8 @@
 # ports 443, 8053, 8055, 14000 and 15000; run it on a CI runner or a
 # throwaway VM, not next to a running ocserv.
 set -euo pipefail
+# shellcheck source=tests/common.sh
+. "$(dirname "$0")/common.sh"
 
 IMAGE="${1:-ocserv:ci}"
 NAME="ocserv-acme"
@@ -60,7 +62,8 @@ printf 'ACME_DNS=dns_ctst\nCTST_URL=http://127.0.0.1:8055\n' > "$WORK/acme/provi
 chmod 700 "$WORK/acme"; chmod 600 "$WORK/acme/provider.env"
 
 log "starting $IMAGE"
-docker run -d --name "$NAME" --network host \
+local_template "$IMAGE" "$WORK/ocserv.conf.tmpl"
+docker run -d --name "$NAME" --network host -v "$WORK/ocserv.conf.tmpl:/etc/ocserv/templates/ocserv.conf.tmpl:ro" \
   --cap-add NET_ADMIN --device /dev/net/tun \
   -e SRV_CN="$DOMAIN" -e SRV_CA="ACME Test CA" -e ENABLE_DTLS=false \
   -e USE_IPTABLES_NFT="${USE_IPTABLES_NFT:-true}" \

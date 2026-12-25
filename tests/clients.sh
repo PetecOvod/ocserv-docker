@@ -8,6 +8,8 @@
 # timeout. The containers use host networking and port 443; run it on a CI
 # runner or a throwaway VM, not at the same time as the other tests.
 set -euo pipefail
+# shellcheck source=tests/common.sh
+. "$(dirname "$0")/common.sh"
 
 IMAGE="${1:-ocserv:ci}"
 NAME="ocserv-clients"
@@ -36,9 +38,11 @@ trap cleanup EXIT
 
 volume() { docker volume create "$PREFIX-$1" >/dev/null; VOLUMES+=("$PREFIX-$1"); }
 
+local_template "$IMAGE" "$WORK/ocserv.conf.tmpl"
+
 # Usage: run_args <cert volume>: docker run options shared by every start.
 run_args() {
-  echo --network host --cap-add NET_ADMIN --device /dev/net/tun \
+  echo --network host -v "$WORK/ocserv.conf.tmpl:/etc/ocserv/templates/ocserv.conf.tmpl:ro" --cap-add NET_ADMIN --device /dev/net/tun \
     -v "$PREFIX-$1:/etc/ocserv/cert" -v "$PREFIX-auth:/etc/ocserv/auth" -v "$PREFIX-conf:/etc/ocserv/config" \
     -e SRV_CN=vpn.example.test -e SRV_CA=Clients-Test-CA -e ENABLE_DTLS=false -e AUTH_MODE=cert \
     -e USE_IPTABLES_NFT="${USE_IPTABLES_NFT:-true}"
