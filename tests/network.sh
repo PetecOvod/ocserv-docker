@@ -192,7 +192,8 @@ not_logged "WARNING"
 
 log "IPv6: off by default, ip6tables is not touched"
 fresh
-docker exec "$NAME" ip6tables -t nat -S 2>/dev/null | grep OCSERV && fail "ip6tables rules without VPN_IPV6=nat"
+ip6t=ip6tables; [ "${USE_IPTABLES_NFT:-true}" = true ] || ip6t=ip6tables-legacy
+if docker exec "$NAME" "$ip6t" -t nat -L OCSERV_NAT >/dev/null 2>&1; then fail "$ip6t rules without VPN_IPV6=nat"; fi
 doctor 0 "IPv6 through the VPN is off"
 refuses "VPN_IPV6='yes' is not valid" --cap-add NET_ADMIN --device /dev/net/tun -e VPN_IPV6=yes
 
@@ -209,6 +210,9 @@ log "VPN_IPV6=nat: IPv6 traffic through the tunnel, from the address of the serv
 start --network "$NET6" --sysctl net.ipv6.conf.all.forwarding=1 -e VPN_IPV6=nat
 not_logged "WARNING"
 doctor 0 "IPv6: NAT rules for fda9:4efe:7e3b:03ea::/48"
+docker exec "$NAME" "$ip6t" -D FORWARD -j OCSERV_FWD
+doctor 1 "IPv6 does not work through the VPN: the NAT rules are missing"
+docker exec "$NAME" "$ip6t" -I FORWARD -j OCSERV_FWD
 # A server that answers with the address it was reached from.
 cat > "$WORK/web6" <<'EOF'
 #!/bin/sh
@@ -232,17 +236,27 @@ login_args
 as_root openconnect --non-inter --servercert "pin-sha256:$pin" -u net --passwd-on-stdin --background \
   --pid-file "$WORK/oc6.pid" --interface ocsnet6 --script "$WORK/vpnc6" "https://$ip/" <"$WORK/pass" >"$WORK/oc.log" 2>&1 \
   || { cat "$WORK/oc.log" >&2; fail "openconnect failed"; }
-got=""
-for _ in $(seq 10); do got="$(curl -s -m 3 "http://[$web6]/" | tr -d '[]')" && [ -n "$got" ] && break; sleep 1; done
 norm6() { python3 -c 'import ipaddress,sys; print(ipaddress.ip_address(sys.argv[1]))' "$1"; }
-[ -n "$got" ] || { cat "$WORK/oc.log" >&2; ip -6 route >&2; fail "no IPv6 traffic through the tunnel"; }
-[ "$(norm6 "$got")" = "$(norm6 "$(addr6 "$NAME")")" ] || fail "IPv6 came from $got, not from the server"
+want="$(norm6 "$(addr6 "$NAME")")"
+got=""
+# (this host reaches the web server directly until the tunnel route is up)
+for _ in $(seq 10); do
+  got="$(curl -s -m 3 "http://[$web6]/" | tr -d '[]' || true)"
+  [ -z "$got" ] || got="$(norm6 "$got")"
+  [ "$got" = "$want" ] && break
+  sleep 1
+done
+[ "$got" = "$want" ] || { cat "$WORK/oc.log" >&2; ip -6 route >&2; fail "IPv6 through the tunnel came from '$got', not from the server"; }
 as_root kill "$(cat "$WORK/oc6.pid")"; rm -f "$WORK/oc6.pid"
 
 log "VPN_IPV6=nat with a public ipv6-network: no NAT, a warning"
 docker exec "$NAME" sed -i 's/^ipv6-network.*/ipv6-network = 2001:db8:5::\/64/' /etc/ocserv/config/ocserv.conf
 start --network "$NET6" --sysctl net.ipv6.conf.all.forwarding=1 -e VPN_IPV6=nat
 logged "is not a private network"
+for net in "fd00::/8 yes" "fdab:1::/48 yes" "fc00::/6 no" "fe80::/10 no"; do
+  got="$(docker exec "$NAME" sh -c ". /scripts/checks.sh; echo 'ipv6-network = ${net% *}' > /tmp/c; nat6_problem /tmp/c")"
+  [ "${net#* }" = "$([ -z "$got" ] && echo yes || echo no)" ] || fail "${net% *}: got '$got'"
+done
 
 log "client networks of ocserv.conf: virtual hosts, CIDR and netmask forms"
 cat > "$WORK/pools.conf" <<'EOF'

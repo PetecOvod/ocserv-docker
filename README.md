@@ -177,8 +177,9 @@ to other networks, see `restrict-user-to-routes` in `ocserv.conf`.
 ## 🌐 IPv6
 
 By default only IPv4 works through the VPN. When all traffic goes through it,
-clients also send their IPv6 into the tunnel, where it is dropped: nothing
-bypasses the VPN. Do not remove `ipv6-network` from `ocserv.conf`: without it
+clients also send their IPv6 into the tunnel, but with the private
+`ipv6-network` of the generated `ocserv.conf` it gets no further, so it does
+not bypass the VPN. Do not remove `ipv6-network` from `ocserv.conf`: without it
 the IPv6 traffic of some clients goes around the VPN.
 
 `VPN_IPV6=nat` gives clients IPv6 through the server. The container needs IPv6

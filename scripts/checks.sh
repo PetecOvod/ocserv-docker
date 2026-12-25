@@ -153,7 +153,7 @@ nat6_problem() {
     echo "$1 has several ipv6-network lines; only one is supported"
   else
     case "$pools" in
-      [Ff][CcDd]??:*) ;;
+      [Ff][CcDd]??:*/[89]|[Ff][CcDd]??:*/[1-9][0-9]*) ;;
       *) echo "ipv6-network $pools in $1 is not a private network (fc00::/7); route it to this server instead of using NAT" ;;
     esac
   fi

@@ -419,6 +419,7 @@ EOF
   else notice "no default route in the main routing table; NAT is set up for $wan"; fi
 
   if "$ipt" -t nat -C POSTROUTING -j OCSERV_NAT 2>/dev/null &&
+     "$ipt" -C FORWARD -j OCSERV_FWD 2>/dev/null &&
      "$ipt" -t nat -C OCSERV_NAT -s "$subnet" -o "$wan" -j MASQUERADE 2>/dev/null; then
     ok "NAT rules for $subnet"
   else
@@ -435,6 +436,7 @@ EOF
       problem "IPv6 does not work through the VPN: $p"
     elif ip6t="$(sed -n 's/^IP6T=//p' "$NET_STATE")" && pool6="$(conf_pools6 "$conf")" &&
          "$ip6t" -t nat -C POSTROUTING -j OCSERV_NAT 2>/dev/null &&
+         "$ip6t" -C FORWARD -j OCSERV_FWD 2>/dev/null &&
          "$ip6t" -t nat -C OCSERV_NAT -s "$pool6" -o "$(wan6_if)" -j MASQUERADE 2>/dev/null; then
       ok "IPv6: NAT rules for $pool6"
     else
