@@ -223,6 +223,38 @@ existing file, change its `udp-port` line and restart the container.
 
 ---
 
+## 🎭 Hiding the server from scanners (camouflage)
+
+By default anyone who opens the address in a browser, or scans it, can tell
+that it is a VPN server. With `camouflage` ocserv answers as a VPN server only
+to clients whose address contains a secret; everyone else gets an HTTP error.
+
+1. Make a secret of letters and digits, for example with `openssl rand -hex 12`.
+2. Find these lines in `ocserv.conf`, remove the `#` and set the secret:
+
+   ```
+   camouflage = true
+   camouflage_secret = "your-secret"
+   ```
+
+3. Reload: `docker exec ocserv occtl reload`.
+4. In the client, change the address to
+   **`https://vpn.example.com:43443/?your-secret`**.
+
+Without the secret the server answers `404 Not Found`. If `camouflage_realm` is
+set too, it answers `401` like a password-protected website.
+
+- From then on **every** client needs the new address. Not every client can keep
+  the part after `?`: try yours before you give the address to others.
+- Cisco clients on a computer also contact the server without the secret, to
+  detect a captive portal. ocserv's documentation says to turn that detection
+  off in the client, otherwise it does not connect.
+- This is not a second password: all users share the secret, and it is part of
+  an address. Keep strong passwords or client certificates.
+- The certificate still shows its host names to anyone who connects.
+
+---
+
 ## 🚀 First run: from zero to a connected phone
 
 1. Take the compose file above, set `SRV_CN` to the DNS name (or IP address)
@@ -280,6 +312,7 @@ into an issue or a chat.
 | Disconnected after 20–30 minutes without traffic | `ocserv.conf` written by an image before 1.3 limits idle time: remove the `idle-timeout` and `mobile-idle-timeout` lines |
 | IPv6 sites do not open | IPv6 is off by default, see [IPv6](#-ipv6) |
 | Slow, or stalls on some networks | UDP may be filtered: compare with `udp-port = 0` in `ocserv.conf` (TCP only) |
+| The client gets `404` or `401` before it asks for a password | [Camouflage](#-hiding-the-server-from-scanners-camouflage) is on, and the address in the client has no secret or a wrong one |
 | Untrusted server warning | The address in the client must be a name in the certificate (`ocs doctor` prints them), and the certificate must be public or its CA installed on the device |
 | Cannot connect at all | The published port, the firewall of the host, port forwarding in the router, the DNS record |
 
