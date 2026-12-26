@@ -136,6 +136,19 @@ docker exec "$NAME" grep -qx "Le_Webroot='dns_ctst'" "$CONF" || fail "switch: th
 [ "$(served_fp)" = "$live" ] || fail "switch: the certificate changed before it was due"
 renewed switch-renew
 
+log "a short-lived certificate is renewed before it expires"
+# Pebble's "shortlived" profile: 6 days. Without ARI the default schedule
+# (about 30 days after the issue) must be moved to one day before the expiry.
+docker exec -e NO_ARI=1 "$NAME" acme.sh --home /etc/acme --server https://127.0.0.1:14000/dir --insecure \
+  --issue --dns dns_ctst -d "$DOMAIN" --ecc --cert-profile shortlived --force >"$WORK/shortlived.log" 2>&1 \
+  || fail "could not issue a short-lived certificate"
+grep -F "Cannot parse" "$WORK/shortlived.log" >/dev/null && fail "acme.sh could not read the expiry date"
+docker exec "$NAME" cat "/etc/acme/${DOMAIN}_ecc/${DOMAIN}.cer" > "$WORK/shortlived.pem"
+expires="$(date -d "$(openssl x509 -in "$WORK/shortlived.pem" -noout -enddate | cut -d= -f2)" +%s)"
+next="$(docker exec "$NAME" sed -n "s/^Le_NextRenewTime='\(.*\)'/\1/p" "$CONF")"
+[ "$expires" -lt "$(($(date +%s) + 8 * 86400))" ] || fail "the test certificate is not short-lived"
+[ "$next" = "$((expires - 86400))" ] || fail "renewal is scheduled $((next - expires)) s from the expiry, expected -86400"
+
 log "account email: set once, not on every run"
 for run in email1 email2; do
   docker exec -e ACME_ACCOUNT_EMAIL=admin@example.test "$NAME" /scripts/get-cert.sh dns >"$WORK/$run.log" 2>&1 \
