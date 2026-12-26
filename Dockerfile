@@ -82,16 +82,22 @@ RUN apk upgrade --no-cache \
 
 # Install acme.sh from a pinned release (no cron, no profile).
 # To update: bump ACME_VERSION and put the sha256 of the new acme.sh into ACME_SHA256.
+# acme.sh cannot read the certificate's expiry date with BusyBox date, so it
+# would schedule the renewal of a short-lived certificate after its expiry;
+# the sed adds a BusyBox call to its parser (drop it when upstream has one).
 # get-cert.sh fetches DNS plugins from the same release tag (ACME_VERSION), never from master.
 ARG ACME_VERSION=3.1.8
 ARG ACME_SHA256=b605e8d65db2002d4c54d1f065d67c3317b7758cf1fe2ebb61bbefc5635d2c7b
 ENV ACME_VERSION=${ACME_VERSION}
+# hadolint ignore=SC2016
 RUN set -eux; \
     ACME_INSTALL=/usr/local/share; \
     ACME_CONFIG=/etc/acme; \
     mkdir -p "$ACME_INSTALL" "$ACME_CONFIG"; \
     curl -fsSLo /tmp/acme.sh --retry 5 --retry-all-errors "https://raw.githubusercontent.com/acmesh-official/acme.sh/${ACME_VERSION}/acme.sh"; \
     echo "${ACME_SHA256}  /tmp/acme.sh" | sha256sum -c -; \
+    sed -i 's|^_ssldate2time() {$|&\n  date -u -D "%b %d %T %Y" -d "$1" +%s 2>/dev/null \&\& return|' /tmp/acme.sh; \
+    grep -q '^  date -u -D "%b %d %T %Y" -d "$1" +%s 2>/dev/null && return$' /tmp/acme.sh; \
     chmod +x /tmp/acme.sh; \
     cd /tmp; \
     ./acme.sh --install --home "$ACME_INSTALL" --config-home "$ACME_CONFIG" --nocron --noprofile; \
